@@ -61,6 +61,7 @@ be cancelled before editing; published variants remain immutable.
 | `POST /variants/:id/approve`, `POST /variants/:id/reject` | Explicit human review decisions |
 | `POST /variants/:id/slots` | Approved revision only; otherwise `409`; duplicate slot returns existing record |
 | `GET /slots`, `POST /slots/:id/cancel` | View the durable calendar; cancel before claim |
+| `POST /slots/:id/publish` | Claim a due approved snapshot; return `201` for a new receipt or `200` for a saved receipt |
 | `GET /publish-history`, `GET /mock-posts/:id` | Attempts, receipts, and local previews |
 
 ## Retry and crash rules
@@ -95,4 +96,20 @@ freeze approved text and local publisher bindings; an equivalent variant/time
 request returns the existing record. Cancelled time keys remain reserved to avoid
 reusing an idempotency key for changed content. A database partial unique index
 permits one active slot per variant. Publisher implementations and worker
-execution remain Phase 4/5 work.
+execution were deferred to Phase 4/5.
+
+**Phase 4 refinement:** All three publishers implement `SocialPublisher.publish`.
+The adapter registry supplies an explicit safe retry window: mocks persist keys
+indefinitely, while Mastodon uses a conservative 30-minute window from the first
+attempt. Missing retry capabilities fail closed for ambiguous retries. Mastodon
+targets freeze the HTTPS instance origin, numeric account ID, and visibility;
+tokens remain in the environment and account ownership is verified before posting.
+
+Publishing claims a slot and records an attempt in a short transaction, calls the
+adapter outside the transaction, then atomically commits the receipt and published
+statuses. Lease ownership fences late completions. Saved receipts bypass the
+adapter forever. Expired claims become interrupted attempts; unresolved external
+outcomes beyond the retry window remain held for reconciliation. History records
+sanitized error codes, never raw provider errors or tokens. A manual due-slot
+endpoint exercises this path now; the automatic polling worker, operator
+reconciliation tools, and real process-kill probe remain Phase 5 work.

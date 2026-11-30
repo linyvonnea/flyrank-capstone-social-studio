@@ -10,6 +10,8 @@
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "checkpoint:review": "node --env-file-if-exists=.env scripts/check-review.js",
+    "checkpoint:publish": "node --env-file-if-exists=.env scripts/check-publish.js",
+    "mastodon:verify": "node --env-file-if-exists=.env scripts/verify-mastodon.js",
     "test": "node --test --test-reporter=spec tests/*.test.js"
   },
   "dependencies": { "express": "5.3.0" }

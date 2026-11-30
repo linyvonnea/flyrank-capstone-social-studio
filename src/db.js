@@ -47,7 +47,44 @@ function openDatabase(filename = path.resolve(__dirname, "..", process.env.DATAB
     CREATE UNIQUE INDEX IF NOT EXISTS one_active_slot_per_variant
       ON slots(variant_id)
       WHERE state IN ('queued', 'claimed', 'needs_reconciliation');
+    CREATE TABLE IF NOT EXISTS mock_posts (
+      id TEXT PRIMARY KEY NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      publisher TEXT NOT NULL,
+      target TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS publish_attempts (
+      id TEXT PRIMARY KEY NOT NULL,
+      slot_id TEXT NOT NULL REFERENCES slots(id),
+      attempt_number INTEGER NOT NULL,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      outcome TEXT NOT NULL CHECK (outcome IN ('started', 'success', 'reused', 'blocked', 'retryable_failure', 'permanent_failure', 'uncertain', 'interrupted')),
+      error_code TEXT,
+      external_id TEXT,
+      url TEXT,
+      UNIQUE (slot_id, attempt_number)
+    );
+    CREATE TABLE IF NOT EXISTS publish_receipts (
+      idempotency_key TEXT PRIMARY KEY NOT NULL,
+      slot_id TEXT NOT NULL UNIQUE REFERENCES slots(id),
+      publisher TEXT NOT NULL,
+      target TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (publisher, target, external_id)
+    );
   `);
+  // Additive migration for databases created in Phases 2-3.
+  inTransaction(database, () => {
+    const columns = new Set(database.prepare("PRAGMA table_info(slots)").all().map((column) => column.name));
+    for (const column of ["lease_owner", "lease_expires_at", "first_attempt_at", "next_attempt_at"]) {
+      if (!columns.has(column)) database.exec(`ALTER TABLE slots ADD COLUMN ${column} TEXT`);
+    }
+  });
   return database;
 }
 

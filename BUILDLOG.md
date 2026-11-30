@@ -90,3 +90,46 @@ terminal run against the server and is not recorded as executed evidence yet.
 3 began. The existing Phase 2 work was preserved as commit `aa73533` before Phase
 3 edits so each phase retains a separate commit. No force-push or history rewrite
 was used.
+
+## 2026-11-30 - Phase 4 adapters and idempotent publishing
+
+**AI assistance:** Codex implemented the shared publisher contract and registry,
+Mastodon adapter, two persistent mock adapters and escaped previews, durable
+publish claims/attempts/receipts, the manual due-slot publish endpoint, history
+endpoint, account-verification command, and separate mock/real checkpoint modes.
+It wrote 25 additional tests and the account setup/evidence instructions. The user
+will configure the owned test account locally and review any real message before
+the checkpoint publishes it. No token was requested in chat or committed.
+
+**Reliability choices:** Publish claims and completed receipts use short SQLite
+transactions; network calls do not hold a database write lock. Lease ownership
+prevents an old completion from overwriting a newer claim. Retry payloads retain
+the exact approved text, adapter, destination, and stable key. Cached receipts
+return without calling a provider. Mock keys persist indefinitely; uncertain
+Mastodon attempts are held once the conservative 30-minute replay window ends.
+This depends on the provider's bounded idempotency support, rather than claiming
+unlimited exactly-once external delivery. Error history records stable codes,
+not raw network errors, response bodies, or authorization headers.
+
+**Specification refinement:** A real target includes instance origin, account ID,
+and visibility, not only an instance URL. The adapter verifies the token's account
+before posting, so changing credentials cannot silently redirect an approved
+slot. Configuration-only swaps select registry entries without changing the
+review or publishing service. The live checkpoint shows the exact text and
+destination and requires explicit human approval.
+
+**Review correction:** A later retryable response originally reset the slot to
+queued without retaining the significance of earlier uncertain acceptance.
+Codex corrected the replay gate to consult durable uncertain/interrupted attempt
+history, and added a regression test: timeout, then rate limit, then expired replay
+window. The last call remains held rather than risking another post.
+
+**Verification:** All 62 tests passed with normal `npm test`. They include durable
+mock reuse, configuration swaps, concurrent requests, receipt-write failure after
+acceptance, expired claims, a full database reopen, and late-lease completions.
+Mastodon HTTP is injected in tests, including acceptance followed by timeout and
+same-key replay. The mock checkpoint also passed against a real temporary local
+HTTP server: two mock posts, two receipts, two successes, and two reused attempts.
+The temporary data was removed. No real account was contacted. The automatic worker, actual
+mid-batch process restart, and operator reconciliation tools remain Phase 5 work.
+The live Mastodon message and screenshot are still required to complete Phase 4.

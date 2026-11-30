@@ -10,8 +10,8 @@ https://github.com/linyvonnea/flyrank-capstone-social-studio.
 
 ## Required runtime probes
 
-Phase 2 and Phase 3 results are recorded below. Later-phase probes remain pending; the
-presence of design documents does not count as runtime publishing evidence.
+Phase 2–4 results are recorded below. The live Mastodon checkpoint and automatic
+worker probes remain pending; simulated HTTP is not evidence of a real message.
 
 | Requirement / probe | Evidence to capture | Result |
 | --- | --- | --- |
@@ -20,10 +20,10 @@ presence of design documents does not count as runtime publishing evidence.
 | Invalid variant blocked | `bad manual variants name length, hashtag, and tone rules before saving`; `an invalid generated batch saves no partial review drafts` | Passed; `422`, named rule, zero invalid rows |
 | Review and schedule gate | `draft and rejected variants cannot be scheduled`; `approval records the exact revision and permits a frozen scheduled snapshot` | Passed: `409` for unapproved; `201` for approved |
 | Real adapter | Approved, scheduled post appears on the owned bot-permitted target with a live URL | Pending |
-| Adapter seam | Configuration swap routes the same profile through a mock without business-logic changes | Pending |
-| Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Schedule-record deduplication passed in Phase 3; external publish proof pending |
-| Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Schedule storage survives reopen; worker recovery proof pending |
-| Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Pending |
+| Adapter seam | `configuration-only adapter swap changes the actual mock destination` | Passed through real mock implementations; live Mastodon proof pending |
+| Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Passed for persistent mocks and simulated Mastodon acceptance/timeout; live real-target proof pending |
+| Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Database reopen, interrupted claim, and late completion tests passed; automatic worker/process-kill probe pending |
+| Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Passed in API/service tests; worker checkpoint pending |
 | Secret hygiene | `.env.example` tracked; `.env` and local data ignored | Phase 1 rules verified; final history scan pending |
 | Stranger setup | Clean checkout, seed, and documented one-command startup | Own dependencies and seed work; clean-checkout and live checkpoint evidence pending |
 
@@ -119,7 +119,62 @@ its test slot, and leaves the reviewed variant rejected. Running that command
 against the user's server remains a manual step; its live output has not been
 claimed as executed here. No screenshot is required for this phase.
 
-## Manual evidence planned for later phases
+## Phase 4 executed checks
+
+Date: November 30, 2026. Runtime: Node.js 24.2.0. Executed `npm test` with this
+repository's dependencies:
+
+```text
+tests 62
+suites 0
+pass 62
+fail 0
+cancelled 0
+skipped 0
+todo 0
+```
+
+| Test | Observed result |
+| --- | --- |
+| `publish endpoint returns 201 then 200 with one post, receipt, and success` | One stored mock post and receipt; history has one success and one reused attempt |
+| `configuration-only adapter swap changes the actual mock destination` | The same content profile routes to either mock via configuration; business logic is unchanged |
+| `mock preview is HTML with escaped text and an inspectable JSON record` | Text is escaped in the preview and the record is available as JSON |
+| `overlapping publish requests share a durable claim and only one sends` | A concurrent request receives `409`; only one adapter call sends |
+| `a failure after mock acceptance recovers with one post after service restart` | Receipt failure leaves an uncertain attempt; the restarted service reuses the provider key and stores one success |
+| `expired claims recover an already accepted mock post without duplicates` | Interrupted attempt remains visible; recovery creates one receipt and no second mock post |
+| `posts, receipts, and publish history survive a full database reopen` | Closing/reopening on-disk SQLite preserves records; cached success requires no adapter call |
+| `a late worker cannot overwrite a newer lease or create a second mock post` | Lease fencing preserves one post and one receipt after overlapping old/new completions |
+| `Mastodon acceptance followed by timeout retries with the same provider key` | Injected HTTP simulates acceptance then timeout; retry reuses the key and one simulated provider post |
+| `expired uncertain real publishes are held instead of blindly reposted` | After the retry window, `409 RECONCILIATION_REQUIRED`; zero further provider calls |
+| `a later rate limit does not erase an earlier uncertain acceptance` | A subsequent `429` does not clear the prior uncertainty; replay after the window remains blocked |
+| `verified Mastodon publish preserves text, frozen visibility, and the idempotency key` | Injected HTTP verifies the request payload and headers |
+
+Additional tests cover approval and time gates, mock payload/key conflicts,
+indefinite cached receipt reuse, retry delays, permanent failures, changed account
+or origin, disabled real publishing, invalid HTTPS targets, and sanitized uncertain
+responses. Mastodon tests use injected HTTP responses only. No external account
+was contacted and no live message has been verified here.
+
+The `scripts/check-publish.js` mock checkpoint was executed against a temporary
+server on an OS-assigned loopback port with an isolated on-disk database. It used
+the real Express routes and both persistent mock adapters. Output:
+
+```text
+PASS: mock_x returned 201 then 200, one success, same external ID.
+PASS: mock_linkedin returned 201 then 200, one success, same external ID.
+Mock checkpoint passed. No real platform was contacted.
+Persisted counts: {"mockPosts":2,"receipts":2,"successes":2,"reuses":2}
+```
+
+The temporary server and database were removed afterward. Reproduce with
+`npm run checkpoint:publish` while the local server is running.
+`npm run checkpoint:publish -- --real` is the separate, explicitly reviewed real
+account checkpoint; it has not been executed here. Follow [the setup guide](docs/MASTODON_SETUP.md)
+and add the live URL, slot ID, PASS lines, and message screenshot before marking
+the real-adapter gate complete. The automatic worker has not been implemented;
+service/database restart tests do not substitute for the Phase 5 process-kill probe.
+
+## Manual evidence still needed
 
 - A screenshot of a single real published message, showing the test account and
   timestamp; include its URL in the evidence text.

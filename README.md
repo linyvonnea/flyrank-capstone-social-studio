@@ -3,15 +3,16 @@
 FlyRank Backend Track capstone: turn one stored Markdown blog post into reviewed,
 scheduled social variants through interchangeable publisher adapters.
 
-**Current phase: 3 - review workflow and scheduling gate.** The API stores Markdown,
-generates validated variants, supports explicit review decisions, and saves
-approved schedule snapshots. Publisher adapters and worker execution are later
-phases; queued records do not publish anything yet.
+**Current phase: 4 - adapters and idempotent publishing.** The API stores Markdown,
+generates validated variants, requires review, and publishes due approved slots
+through Mock X, Mock LinkedIn, or Mastodon. Mock and simulated-provider checks
+pass; the owned real-account checkpoint remains pending. Automatic worker polling
+and the full mid-batch restart gate arrive in Phase 5.
 
 ## Planned architecture
 
-Phases 2-3 implement stored posts, generation/validation, human review, and durable
-schedule records. The publishing adapters and due-job worker below are planned.
+Phases 2-4 implement stored posts, validation, review, durable schedule records,
+the publisher seam, and publish history. The automatic due-job worker is planned.
 
 ```mermaid
 flowchart TD
@@ -43,8 +44,8 @@ require an approved variant and locally configured test-account credentials.
 | --- | --- | --- |
 | 1. Design | Profiles, publisher contract, data model, API, and non-goal documented | Pushed as `9ea5131` |
 | 2. Ingestion and generation | One stored post produces distinct valid variants; a bad variant is blocked | Implemented; all 19 Phase 2 tests pass with local dependencies |
-| 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Implemented; full suite: 37 passing tests; live checkpoint command provided |
-| 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | Pending |
+| 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Implemented; 37 tests passed at Phase 3; live checkpoint command provided |
+| 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | 62 tests and local HTTP mock checkpoint pass; live Mastodon proof pending |
 | 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | Pending |
 
 ## Running the project
@@ -59,15 +60,15 @@ npm start
 
 After installation and seeding, the run command is `npm start`. The API listens
 at `http://localhost:3001`. Use `npm run dev` for automatic restarts while editing.
-No external account or token is needed for Phases 2-3.
+No external account or token is needed for the mock checkpoints.
 
 `npm run seed` creates `sample-post` and its three draft variants. It preserves
 existing data and can be repeated without adding duplicates. Runtime data lives
 in ignored `data/studio.db`. Optional local configuration is documented in
 [.env.example](.env.example); real secrets belong in an ignored `.env` file.
-Phase 3 reads publisher bindings to freeze local destinations; keep these set to
-`mock_x` or `mock_linkedin`. Adapter implementations and worker settings belong
-to later phases. Without `.env`,
+Publisher bindings are frozen when scheduling. Defaults select `mock_x` and
+`mock_linkedin`. Mastodon needs explicit account configuration and
+`REAL_PUBLISH_ENABLED=true`; the default is false. Without `.env`,
 Node may print that it is continuing without the file; defaults still work.
 
 ## Phase 2 walkthrough
@@ -168,6 +169,10 @@ and adds the profile's structure and hashtags. It does not use an AI service.
 | `POST /variants/:id/slots` | Save an approved future schedule; duplicate variant/time returns the existing slot |
 | `GET /slots`, `GET /slots/:id` | Read the calendar or a saved slot |
 | `POST /slots/:id/cancel` | Cancel a queued slot before editing or rejecting its variant |
+| `POST /slots/:id/publish` | Publish a due approved snapshot; `201` for a new receipt or `200` for a saved receipt |
+| `GET /publish-history?slot_id=...` | Inspect attempts, outcomes, error codes, and external URLs |
+| `GET /mock-posts/:id` | Open an escaped HTML preview of a local mock post |
+| `GET /mock-posts/:id/json` | Inspect a mock post's stored fields |
 
 Post titles must contain 1-160 characters and Markdown 1-100,000 characters;
 whitespace-only input is rejected. JSON request bodies are limited to 1 MB.
@@ -239,8 +244,8 @@ An existing slot can be retrieved by a retry even after its due time.
 
 Each record freezes the approved revision, profile, exact text, publisher binding,
 and target. A SHA-256 key identifies the variant/time pair. Configuration changes
-apply to new slots, not existing records. This is schedule deduplication, not yet
-proof of idempotent external publishing.
+apply to new slots, not existing records. Schedule deduplication is separate from
+the publisher's receipt and provider-key handling described below.
 
 Only one active slot per variant is allowed. Cancel a queued slot before editing,
 rejecting, or choosing a different time:
@@ -256,6 +261,85 @@ endpoint. Cancelled variant/time keys remain reserved; use a new time after an
 edit and fresh approval. SQLite setup adds the slots table/index without deleting
 existing posts or variants.
 
+## Phase 4 mock checkpoint
+
+With the server running, use a second terminal from this repository:
+
+```bash
+npm run checkpoint:publish
+```
+
+This creates a sample campaign and exercises both mock bindings. It approves the
+local demo variants, schedules them two seconds out, waits until due, and calls
+publish twice for each. Expect `201` then `200`, one successful attempt, and the
+same external ID. It prints HTML preview links. The default checkpoint refuses
+real destinations and contacts no real platform.
+
+Each adapter implements the same contract:
+
+```javascript
+// Returns Promise<{ externalId: string, url: string }>
+publisher.publish({ text, idempotencyKey, target });
+```
+
+The publishing service selects through a registry. To swap a new X-profile job
+to the other local adapter, set `PUBLISHER_X=mock_linkedin` and restart the server.
+No review, scheduling, or publishing business logic changes. Existing slots keep
+their binding. Adapters also expose a safe retry window; an unspecified window
+fails closed for uncertain retries.
+
+## Phase 4 real-account checkpoint
+
+Follow [Mastodon setup](docs/MASTODON_SETUP.md) for an owned test account on a
+server that permits bots. Keep real tokens in `.env` only.
+
+```bash
+npm run mastodon:verify
+```
+
+This read-only command prints the public account ID needed for the destination.
+After configuration, restart the server and run:
+
+```bash
+npm run checkpoint:publish -- --real
+```
+
+The command prints the exact variant and destination, then waits for you to type
+`PUBLISH` before approving it. It publishes one Mastodon message and retries the
+same slot to verify receipt reuse. Capture that message and URL as described in
+the setup guide. Until the live evidence exists, the Phase 4 gate is pending.
+
+## Publish reliability and history
+
+A publish first checks for a saved receipt. Otherwise a SQLite transaction checks
+the approved revision, validates the snapshot, records an attempt, and claims a
+30-second lease. Network calls happen outside the transaction. Completion saves
+the receipt and successful attempt and marks the slot/variant published together.
+A late lease holder cannot overwrite a newer claim. `WORKER_LEASE_MS` must be at
+least 30000. Future, cancelled, or changed/unapproved snapshots cannot publish.
+
+Mocks persist a unique key and reject reuse for different payloads or targets.
+Mastodon receives the key in `Idempotency-Key` and the exact approved text. The
+adapter verifies the token's account before publishing and refuses redirects.
+Instance, account, and visibility are frozen; tokens are not stored in schedules.
+
+History distinguishes `started`, `success`, `reused`, `blocked`,
+`retryable_failure`, `permanent_failure`, `uncertain`, and `interrupted`. Rate
+limits retain a retry time. Transport/server responses with unresolved outcomes
+are uncertain. Errors and history contain standardized codes, not raw provider
+bodies, tokens, or request headers. Concurrent requests receive `409` while a
+lease is active; completed retries reuse the receipt with `200`.
+
+Mastodon documents key retention of **up to one hour**. The app stops uncertain
+retries after 30 minutes from the first attempt and holds `needs_reconciliation`;
+it does not silently declare success or resend beyond that window. Provider cache
+loss is outside a local database's control. Saved receipts are reusable without
+calling the provider again. Operator reconciliation tooling and automatic polling
+remain Phase 5 hardening work. Inspect the owned account and history before
+creating another campaign after an uncertain real response.
+
+Reference: [Mastodon publishing API](https://docs.joinmastodon.org/methods/statuses/#publish).
+
 ## Tests
 
 ```bash
@@ -264,7 +348,9 @@ npm test
 
 Tests cover ingestion, source isolation, generation/validation, review transitions,
 stale decisions, scheduling gates, UTC normalization, duplicate requests, frozen
-snapshots, cancellation, and persistence. The HTTP helper exercises Express and its JSON middleware
+snapshots, cancellation, adapters, provider-key reuse, durable receipts, expired
+claims, late-worker fencing, and persistence. Mastodon tests use injected HTTP
+responses and do not contact a live account. The HTTP helper exercises Express and its JSON middleware
 through in-memory request/response streams without binding a network port.
 See [EVIDENCE.md](EVIDENCE.md) for the executed results. The current suite uses this
 repository's own Express installation; the earlier fallback remains in the build

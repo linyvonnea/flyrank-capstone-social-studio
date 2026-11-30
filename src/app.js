@@ -5,6 +5,8 @@ const { createPost, getPost, getVariant, listVariants, generateStoredVariants, c
 const { editVariant, approveVariant, rejectVariant } = require("./review");
 const { getSlot, listSlots, scheduleVariant, cancelSlot } = require("./slots");
 const { publisherBinding } = require("./publisher-config");
+const { createPublishingService, publishHistory } = require("./publishing");
+const { renderMockPreview } = require("./publishers/preview");
 
 function assertBody(body, allowedFields) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -14,8 +16,9 @@ function assertBody(body, allowedFields) {
   if (unknown.length) throw new HttpError(400, `Unsupported fields: ${unknown.join(", ")}`);
 }
 
-function createApp({ database, publisherFor = publisherBinding }) {
+function createApp({ database, publisherFor = publisherBinding, publishingService }) {
   const app = express();
+  const publishing = publishingService || createPublishingService({ database, leaseMs: Number(process.env.WORKER_LEASE_MS || 30000) });
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", (req, res) => res.json({ status: "ok" }));
@@ -67,6 +70,23 @@ function createApp({ database, publisherFor = publisherBinding }) {
     if (req.body !== undefined) assertBody(req.body, []);
     res.json(cancelSlot(database, req.params.id));
   });
+
+  app.post("/slots/:id/publish", async (req, res) => {
+    if (req.body !== undefined) assertBody(req.body, []);
+    const result = await publishing.publishSlot(req.params.id);
+    res.status(result.created ? 201 : 200).json(result.receipt);
+  });
+  app.get("/publish-history", (req, res) => {
+    if (req.query.slot_id !== undefined && typeof req.query.slot_id !== "string") throw new HttpError(400, "slot_id must be a string");
+    res.json({ attempts: publishHistory(database, req.query.slot_id) });
+  });
+  function mockPost(id) {
+    const post = database.prepare("SELECT * FROM mock_posts WHERE id = ?").get(id);
+    if (!post) throw new HttpError(404, "Mock post not found");
+    return post;
+  }
+  app.get("/mock-posts/:id", (req, res) => res.type("html").send(renderMockPreview(mockPost(req.params.id))));
+  app.get("/mock-posts/:id/json", (req, res) => res.json(mockPost(req.params.id)));
 
   app.use((req, res) => res.status(404).json({ error: "Endpoint not found" }));
   app.use((error, req, res, next) => {
