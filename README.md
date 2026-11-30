@@ -3,13 +3,15 @@
 FlyRank Backend Track capstone: turn one stored Markdown blog post into reviewed,
 scheduled social variants through interchangeable publisher adapters.
 
-**Current phase: 2 - ingestion and generation.** The API stores Markdown and
-generates validated draft variants for Mastodon, X style, and LinkedIn style.
-Review decisions, scheduling, and publishing are later phases.
+**Current phase: 3 - review workflow and scheduling gate.** The API stores Markdown,
+generates validated variants, supports explicit review decisions, and saves
+approved schedule snapshots. Publisher adapters and worker execution are later
+phases; queued records do not publish anything yet.
 
 ## Planned architecture
 
-Phase 2 implements the stored-post and generation/validation stages below.
+Phases 2-3 implement stored posts, generation/validation, human review, and durable
+schedule records. The publishing adapters and due-job worker below are planned.
 
 ```mermaid
 flowchart TD
@@ -40,8 +42,8 @@ require an approved variant and locally configured test-account credentials.
 | Phase | Gate | Progress |
 | --- | --- | --- |
 | 1. Design | Profiles, publisher contract, data model, API, and non-goal documented | Pushed as `9ea5131` |
-| 2. Ingestion and generation | One stored post produces distinct valid variants; a bad variant is blocked | Implemented; 19 tests passed; local installation/curl checkpoint pending |
-| 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Pending |
+| 2. Ingestion and generation | One stored post produces distinct valid variants; a bad variant is blocked | Implemented; all 19 Phase 2 tests pass with local dependencies |
+| 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Implemented; full suite: 37 passing tests; live checkpoint command provided |
 | 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | Pending |
 | 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | Pending |
 
@@ -57,13 +59,15 @@ npm start
 
 After installation and seeding, the run command is `npm start`. The API listens
 at `http://localhost:3001`. Use `npm run dev` for automatic restarts while editing.
-No external account or token is needed for Phase 2.
+No external account or token is needed for Phases 2-3.
 
 `npm run seed` creates `sample-post` and its three draft variants. It preserves
 existing data and can be repeated without adding duplicates. Runtime data lives
 in ignored `data/studio.db`. Optional local configuration is documented in
 [.env.example](.env.example); real secrets belong in an ignored `.env` file.
-Publisher and worker variables are reserved for later phases. Without `.env`,
+Phase 3 reads publisher bindings to freeze local destinations; keep these set to
+`mock_x` or `mock_linkedin`. Adapter implementations and worker settings belong
+to later phases. Without `.env`,
 Node may print that it is continuing without the file; defaults still work.
 
 ## Phase 2 walkthrough
@@ -139,7 +143,7 @@ Expected status: `422 Unprocessable Entity`. The response names the rule:
 
 The invalid variant is not saved, even when a draft for that profile already
 exists. Valid manual creation returns `201`; an already occupied post/profile
-returns `409`. Editing existing drafts belongs to Phase 3.
+returns `409`. Edit existing variants using the revision-aware PATCH endpoint below.
 
 All generated candidates are validated before any are inserted, inside one SQLite
 transaction. If a candidate fails, the batch saves no partial new drafts. Template
@@ -157,10 +161,100 @@ and adds the profile's structure and hashtags. It does not use an AI service.
 | `POST /posts/:id/variants` | Generate missing variants from storage; return `201` or `200` |
 | `GET /posts/:id/variants` | List saved variants and their text previews |
 | `POST /posts/:id/variants/manual` | Validate and save `{ "profile": "x", "text": "..." }` as a draft |
-| `GET /variants/:id` | Retrieve one draft and its preview text |
+| `GET /variants/:id` | Retrieve a variant, its text, revision, and review status |
+| `PATCH /variants/:id` | Validate an edit; increment revision; reset to draft and clear approval |
+| `POST /variants/:id/approve` | Approve the supplied current revision |
+| `POST /variants/:id/reject` | Reject the supplied current revision and clear approval |
+| `POST /variants/:id/slots` | Save an approved future schedule; duplicate variant/time returns the existing slot |
+| `GET /slots`, `GET /slots/:id` | Read the calendar or a saved slot |
+| `POST /slots/:id/cancel` | Cancel a queued slot before editing or rejecting its variant |
 
 Post titles must contain 1-160 characters and Markdown 1-100,000 characters;
 whitespace-only input is rejected. JSON request bodies are limited to 1 MB.
+
+## Phase 3 checkpoint
+
+Start the server with `npm start` or `npm run dev`. In another terminal from this
+repository, run:
+
+```bash
+npm run checkpoint:review
+```
+
+This creates a fresh, dedicated demo post and exercises the HTTP API. It:
+
+1. Tries to schedule a draft and checks for `409`.
+2. Approves the exact current revision and schedules it with `201`.
+3. Repeats the schedule and verifies `200` with the same slot ID.
+4. Checks that a scheduled variant cannot be edited.
+5. Cancels the slot, edits the text, and checks that approval is reset.
+6. Refuses approval using the stale revision with `409`.
+7. Approves the new revision, rejects it, and confirms scheduling is blocked again.
+
+The demo leaves its slot cancelled and its reviewed variant rejected. It does not
+approve existing campaign content or call a publisher. Its live HTTP run is a
+manual checkpoint; test evidence is recorded in `EVIDENCE.md`.
+
+### Review requests
+
+First read the variant with `GET /variants/:id`. Approval and rejection require
+the revision number you reviewed:
+
+```bash
+VARIANT_ID="paste-your-variant-id"
+curl -i -X POST "http://localhost:3001/variants/$VARIANT_ID/approve" \
+  -H "Content-Type: application/json" -d '{"revision":1}'
+```
+
+To edit, submit the current revision and new text. The profile cannot be changed:
+
+```bash
+curl -i -X PATCH "http://localhost:3001/variants/$VARIANT_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"revision":1,"text":"Quick take: An edited summary. #Build"}'
+```
+
+This sample text is for an X-profile variant; other profiles must still satisfy
+their own structure. An edit increments the revision, returns the variant to
+`draft`, and sets `approved_revision` to `null`. Invalid edits leave the prior text
+and approval unchanged. Stale revisions return `409`; missing or invalid revision
+numbers return `400`. Published variants are immutable.
+
+### Schedule records
+
+After approving the current revision, schedule a future time with an explicit
+timezone. For example, ten minutes from now:
+
+```bash
+DUE_AT=$(node -e 'console.log(new Date(Date.now() + 10 * 60 * 1000).toISOString())')
+curl -i -X POST "http://localhost:3001/variants/$VARIANT_ID/slots" \
+  -H "Content-Type: application/json" -d "{\"due_at\":\"$DUE_AT\"}"
+```
+
+Unapproved or stale approvals return `409`. Invalid, impossible, timezone-free,
+or past timestamps return `400`. Times are normalized to UTC, so equivalent
+offset timestamps identify the same slot. The initial save returns `201`;
+repeating the same variant/time returns `200` and does not enqueue another job.
+An existing slot can be retrieved by a retry even after its due time.
+
+Each record freezes the approved revision, profile, exact text, publisher binding,
+and target. A SHA-256 key identifies the variant/time pair. Configuration changes
+apply to new slots, not existing records. This is schedule deduplication, not yet
+proof of idempotent external publishing.
+
+Only one active slot per variant is allowed. Cancel a queued slot before editing,
+rejecting, or choosing a different time:
+
+```bash
+SLOT_ID="paste-your-slot-id"
+curl -i -X POST "http://localhost:3001/slots/$SLOT_ID/cancel"
+curl -s http://localhost:3001/slots
+```
+
+Cancellation is repeatable. Claimed or published slots cannot be cancelled by this
+endpoint. Cancelled variant/time keys remain reserved; use a new time after an
+edit and fresh approval. SQLite setup adds the slots table/index without deleting
+existing posts or variants.
 
 ## Tests
 
@@ -168,11 +262,13 @@ whitespace-only input is rejected. JSON request bodies are limited to 1 MB.
 npm test
 ```
 
-Tests cover API ingestion, stored-source isolation, draft creation, validation,
-atomic batch rejection, repeat generation, seed-related store behavior, and
-database persistence. The HTTP helper exercises Express and its JSON middleware
+Tests cover ingestion, source isolation, generation/validation, review transitions,
+stale decisions, scheduling gates, UTC normalization, duplicate requests, frozen
+snapshots, cancellation, and persistence. The HTTP helper exercises Express and its JSON middleware
 through in-memory request/response streams without binding a network port.
-See [EVIDENCE.md](EVIDENCE.md) for the executed results and installation limitation.
+See [EVIDENCE.md](EVIDENCE.md) for the executed results. The current suite uses this
+repository's own Express installation; the earlier fallback remains in the build
+log as historical context.
 
 ## Reliability boundary
 

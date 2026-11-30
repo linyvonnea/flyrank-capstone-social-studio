@@ -87,3 +87,12 @@ creation is a separate endpoint, so generation never takes replacement source
 content from a request body.
 
 Reference: [Mastodon status publishing and idempotency header](https://docs.joinmastodon.org/methods/statuses/#publish).
+
+**Phase 3 refinement:** Edits and review decisions require the current `revision`.
+An edit resets approval; a scheduled variant must be cancelled before editing or
+rejecting. Slot times require explicit timezones and are normalized to UTC. Slots
+freeze approved text and local publisher bindings; an equivalent variant/time
+request returns the existing record. Cancelled time keys remain reserved to avoid
+reusing an idempotency key for changed content. A database partial unique index
+permits one active slot per variant. Publisher implementations and worker
+execution remain Phase 4/5 work.

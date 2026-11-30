@@ -59,3 +59,34 @@ databases, including one temporary file database that is closed and reopened.
 Seeding twice left one sample post and three draft variants; the second run
 created zero new variants. No adapters, publishing, or review decisions were
 implemented or tested in this phase.
+
+## 2026-11-30 - Phase 3 review workflow and scheduling gate
+
+**AI assistance:** Codex implemented revision-aware edits, approval and rejection,
+the slots table and partial unique index, approved-payload snapshots, UTC time
+validation, schedule deduplication, queued-slot cancellation, configuration-bound
+local targets, 18 additional tests, and the live review-checkpoint script.
+
+**Review rules:** Approval is bound to the explicit revision supplied by the
+reviewer. Editing clears approval and increments the revision. Scheduled variants
+must be cancelled before editing or rejection, and published variants are locked.
+Both approval and scheduling revalidate the content rather than relying on an
+earlier validation result.
+
+**Reliability details:** Equivalent offset timestamps normalize to one UTC slot.
+Only one active slot per variant is permitted by both the service and a database
+constraint. Frozen records retain their text and destination across configuration
+changes. Cancelled time keys remain reserved so revised content does not reuse an
+old idempotency key. These are scheduling safeguards, not proof of exactly-once
+remote delivery; adapters and the worker are not implemented in this phase.
+
+**Verification:** The repository now has its own Express installation and lockfile.
+The original 19 tests passed with normal `npm test`, followed by all 37 tests after
+Phase 3 implementation. SQLite migration/persistence checks use temporary data;
+no existing source posts were deleted. The live checkpoint script remains for a
+terminal run against the server and is not recorded as executed evidence yet.
+
+**Git history:** This checkout still had the Phase 2 changes uncommitted when Phase
+3 began. The existing Phase 2 work was preserved as commit `aa73533` before Phase
+3 edits so each phase retains a separate commit. No force-push or history rewrite
+was used.

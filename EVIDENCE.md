@@ -10,7 +10,7 @@ https://github.com/linyvonnea/flyrank-capstone-social-studio.
 
 ## Required runtime probes
 
-Phase 2 results are recorded below. Later-phase probes remain pending; the
+Phase 2 and Phase 3 results are recorded below. Later-phase probes remain pending; the
 presence of design documents does not count as runtime publishing evidence.
 
 | Requirement / probe | Evidence to capture | Result |
@@ -18,14 +18,14 @@ presence of design documents does not count as runtime publishing evidence.
 | Stored-source ingestion | `ingestion stores and returns the original Markdown using SQL parameters`; `generation cannot substitute request-body source text` | Passed |
 | Valid platform variants | `a stored post generates three distinct, valid, unapproved drafts` | Passed for all three profiles |
 | Invalid variant blocked | `bad manual variants name length, hashtag, and tone rules before saving`; `an invalid generated batch saves no partial review drafts` | Passed; `422`, named rule, zero invalid rows |
-| Review and schedule gate | Draft/rejected variant returns 4xx; approved revision can be scheduled | Pending |
+| Review and schedule gate | `draft and rejected variants cannot be scheduled`; `approval records the exact revision and permits a frozen scheduled snapshot` | Passed: `409` for unapproved; `201` for approved |
 | Real adapter | Approved, scheduled post appears on the owned bot-permitted target with a live URL | Pending |
 | Adapter seam | Configuration swap routes the same profile through a mock without business-logic changes | Pending |
-| Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Pending |
-| Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Pending |
+| Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Schedule-record deduplication passed in Phase 3; external publish proof pending |
+| Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Schedule storage survives reopen; worker recovery proof pending |
 | Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Pending |
 | Secret hygiene | `.env.example` tracked; `.env` and local data ignored | Phase 1 rules verified; final history scan pending |
-| Stranger setup | Clean checkout, seed, and documented one-command startup | Seed passed; clean dependency install and local curl checkpoint pending |
+| Stranger setup | Clean checkout, seed, and documented one-command startup | Own dependencies and seed work; clean-checkout and live checkpoint evidence pending |
 
 ## Phase 2 executed checks
 
@@ -34,8 +34,9 @@ from this runner: offline installation returned `ENOTCACHED`, and the normal
 installation returned `ENOTFOUND registry.npmjs.org`. Tests therefore used Express
 from the already installed A8 dependency tree through `NODE_PATH`; this is a
 test-environment fallback, not an application dependency on the A8 repository.
-Run `npm install` in this repository, followed by `npm test`, to verify a normal
-installation and generate the lockfile locally.
+This fallback was temporary. By the start of Phase 3, the repository had its own
+Express installation and lockfile, and a normal `npm test` passed all 19 Phase 2
+tests without `NODE_PATH`.
 
 Executed command in the constrained runner:
 
@@ -74,6 +75,49 @@ A database query after those runs confirmed one post, three variants, and only
 the `draft` status. The local server/curl checkpoint in the README is still
 pending. No real account, publisher, scheduling, or worker-restart evidence is
 claimed in Phase 2.
+
+## Phase 3 executed checks
+
+Date: November 30, 2026. Executed `npm test` using this repository's own installed
+dependencies. No external dependency tree or `NODE_PATH` was used.
+
+```text
+tests 37
+suites 0
+pass 37
+fail 0
+cancelled 0
+skipped 0
+todo 0
+```
+
+Key executed tests and observations:
+
+| Test | Observed result |
+| --- | --- |
+| `draft and rejected variants cannot be scheduled` | Both return `409`; zero slot rows |
+| `approval records the exact revision and permits a frozen scheduled snapshot` | `200` approval; `201` queued snapshot with matching approved text/revision |
+| `editing approved text resets approval; stale review decisions are refused` | Edit returns draft revision 2 with null approval; stale review returns `409` |
+| `an invalid edit leaves approved content and its revision unchanged` | `422`; prior text, status, approval, and revision preserved |
+| `review endpoints require a revision and cannot accept spoofed status fields` | Missing/invalid revisions and protected fields return `400` |
+| `queued content is locked until its slot is cancelled` | Edit/reject return `409`; cancellation unlocks editing and preserves old snapshot |
+| `equivalent UTC slots reuse one ID, and a different active time is refused` | `201`, then `200` for equivalent timestamps; one slot; other active time returns `409` |
+| `simultaneous schedule requests create one active slot` | One `201`, one `200`, matching slot IDs, one database row |
+| `invalid, impossible, timezone-free, and past schedule dates are refused` | `400`; no saved slot |
+| `approval and scheduling both revalidate stored content` | Invalid stored content returns `422` at both gates |
+| `configuration changes do not retarget an existing queued snapshot` | Existing adapter, target, and idempotency key unchanged |
+| `adding the slots schema preserves older posts and persists approved schedules` | Existing source retained; approval and queued snapshot survive closing/reopening SQLite |
+
+Tests exercise the real Express handlers with in-memory HTTP streams and isolated
+databases. Claimed/published states used in immutability tests are fixtures, not
+evidence that a publisher or worker has run. Slot creation and deduplication do
+not count as successful external publishing.
+
+`npm run checkpoint:review` is provided for the live local HTTP checkpoint. It
+creates a dedicated demo post, checks the review and scheduling gates, cancels
+its test slot, and leaves the reviewed variant rejected. Running that command
+against the user's server remains a manual step; its live output has not been
+claimed as executed here. No screenshot is required for this phase.
 
 ## Manual evidence planned for later phases
 

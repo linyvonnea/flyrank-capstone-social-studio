@@ -2,6 +2,9 @@ const express = require("express");
 const { HttpError } = require("./errors");
 const { PROFILES } = require("./profiles");
 const { createPost, getPost, getVariant, listVariants, generateStoredVariants, createManualVariant } = require("./store");
+const { editVariant, approveVariant, rejectVariant } = require("./review");
+const { getSlot, listSlots, scheduleVariant, cancelSlot } = require("./slots");
+const { publisherBinding } = require("./publisher-config");
 
 function assertBody(body, allowedFields) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -11,7 +14,7 @@ function assertBody(body, allowedFields) {
   if (unknown.length) throw new HttpError(400, `Unsupported fields: ${unknown.join(", ")}`);
 }
 
-function createApp({ database }) {
+function createApp({ database, publisherFor = publisherBinding }) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
 
@@ -39,6 +42,31 @@ function createApp({ database }) {
     res.status(201).json(createManualVariant(database, req.params.id, req.body));
   });
   app.get("/variants/:id", (req, res) => res.json(getVariant(database, req.params.id)));
+
+  app.patch("/variants/:id", (req, res) => {
+    assertBody(req.body, ["revision", "text"]);
+    res.json(editVariant(database, req.params.id, req.body));
+  });
+  app.post("/variants/:id/approve", (req, res) => {
+    assertBody(req.body, ["revision"]);
+    res.json(approveVariant(database, req.params.id, req.body));
+  });
+  app.post("/variants/:id/reject", (req, res) => {
+    assertBody(req.body, ["revision"]);
+    res.json(rejectVariant(database, req.params.id, req.body));
+  });
+
+  app.post("/variants/:id/slots", (req, res) => {
+    assertBody(req.body, ["due_at"]);
+    const result = scheduleVariant(database, req.params.id, req.body, { bindingFor: publisherFor });
+    res.status(result.created ? 201 : 200).json(result.slot);
+  });
+  app.get("/slots", (req, res) => res.json({ slots: listSlots(database) }));
+  app.get("/slots/:id", (req, res) => res.json(getSlot(database, req.params.id)));
+  app.post("/slots/:id/cancel", (req, res) => {
+    if (req.body !== undefined) assertBody(req.body, []);
+    res.json(cancelSlot(database, req.params.id));
+  });
 
   app.use((req, res) => res.status(404).json({ error: "Endpoint not found" }));
   app.use((error, req, res, next) => {

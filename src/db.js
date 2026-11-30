@@ -27,6 +27,26 @@ function openDatabase(filename = path.resolve(__dirname, "..", process.env.DATAB
       updated_at TEXT NOT NULL,
       UNIQUE (post_id, profile)
     );
+    CREATE TABLE IF NOT EXISTS slots (
+      id TEXT PRIMARY KEY NOT NULL,
+      variant_id TEXT NOT NULL REFERENCES variants(id),
+      due_at TEXT NOT NULL,
+      approved_revision INTEGER NOT NULL,
+      profile TEXT NOT NULL,
+      text TEXT NOT NULL,
+      publisher TEXT NOT NULL,
+      target TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      state TEXT NOT NULL DEFAULT 'queued'
+        CHECK (state IN ('queued', 'claimed', 'published', 'failed', 'needs_reconciliation', 'cancelled')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      cancelled_at TEXT,
+      UNIQUE (variant_id, due_at)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_active_slot_per_variant
+      ON slots(variant_id)
+      WHERE state IN ('queued', 'claimed', 'needs_reconciliation');
   `);
   return database;
 }
