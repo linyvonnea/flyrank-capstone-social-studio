@@ -19,7 +19,9 @@ const countVariants = (database) => database.prepare("SELECT COUNT(*) AS count F
 
 test("health and profile discovery return the three configured profiles", async (context) => {
   const { app } = setup(context);
-  assert.deepEqual(await request(app, "GET", "/health"), { status: 200, body: { status: "ok" } });
+  const health = await request(app, "GET", "/health");
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.body, { status: "ok" });
   const response = await request(app, "GET", "/profiles");
   assert.deepEqual(Object.keys(response.body.profiles), ["mastodon", "x", "linkedin"]);
 });

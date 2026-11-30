@@ -8,9 +8,12 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "worker": "node --env-file-if-exists=.env src/run-worker.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "checkpoint:review": "node --env-file-if-exists=.env scripts/check-review.js",
     "checkpoint:publish": "node --env-file-if-exists=.env scripts/check-publish.js",
+    "checkpoint:scheduler": "node --env-file-if-exists=.env scripts/check-scheduler.js",
+    "checkpoint:recovery": "node scripts/check-recovery.js",
     "mastodon:verify": "node --env-file-if-exists=.env scripts/verify-mastodon.js",
     "test": "node --test --test-reporter=spec tests/*.test.js"
   },

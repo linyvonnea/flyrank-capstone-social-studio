@@ -44,6 +44,7 @@ target, approved revision, and text; configuration changes affect new jobs only.
 | `slots` | Variant ID, UTC due time, frozen payload/target/adapter, key, state, lease owner/expiry, retry time; unique `(variant_id, due_at)` |
 | `publish_attempts` | Slot ID, attempt number, start/end, outcome, sanitized error, external ID; an interrupted attempt remains observable |
 | `publish_receipts` | Unique idempotency key, external ID, message URL, success time; successful slots are never resent |
+| `reconciliations` | One operator confirmation per slot, observed external ID/URL, note, and time; does not call publish |
 | `mock_posts` | Unique key, target, exact text, preview URL; acts as a durable fake remote platform |
 
 One active slot per variant in the first version. Editing an unscheduled approved
@@ -62,6 +63,8 @@ be cancelled before editing; published variants remain immutable.
 | `POST /variants/:id/slots` | Approved revision only; otherwise `409`; duplicate slot returns existing record |
 | `GET /slots`, `POST /slots/:id/cancel` | View the durable calendar; cancel before claim |
 | `POST /slots/:id/publish` | Claim a due approved snapshot; return `201` for a new receipt or `200` for a saved receipt |
+| `POST /slots/:id/reconcile` | Attach an existing operator-observed receipt to an unresolved slot; validate through the adapter |
+| `GET /history` | Escaped HTML calendar, attempts, and operator confirmations |
 | `GET /publish-history`, `GET /mock-posts/:id` | Attempts, receipts, and local previews |
 
 ## Retry and crash rules
@@ -113,3 +116,20 @@ outcomes beyond the retry window remain held for reconciliation. History records
 sanitized error codes, never raw provider errors or tokens. A manual due-slot
 endpoint exercises this path now; the automatic polling worker, operator
 reconciliation tools, and real process-kill probe remain Phase 5 work.
+
+**Phase 5 refinement:** The automatic worker polls due queued slots, expired
+claims, and unresolved slots with a scheduled safe retry. Held slots with no
+retry time are skipped. Batches are bounded and sequential, failures do not stop
+other jobs, and transient failures use backoff while honoring Retry-After. Default
+startup runs API and worker together; a standalone worker is also available.
+Graceful stop finishes the current publish; SIGKILL recovery uses the stored lease.
+The mock-only checkpoint kills an actual process between remote acceptance and
+receipt commit, then waits for the real lease to expire after restart.
+
+Reconciliation is explicit operator attestation of an existing message, not a
+claim of automatic remote verification. Adapters expose synchronous
+`validateReceipt({externalId,url,target,text,idempotencyKey})`; mocks inspect their
+stored post, while Mastodon validates the frozen instance and message ID in the
+URL. Only unresolved, unchanged approved snapshots can be confirmed. A transaction
+records the receipt, note, `OPERATOR_CONFIRMED` success, and published states.
+No endpoint assumes an unknown remote message was absent or blindly reposts it.

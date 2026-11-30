@@ -77,6 +77,14 @@ function openDatabase(filename = path.resolve(__dirname, "..", process.env.DATAB
       created_at TEXT NOT NULL,
       UNIQUE (publisher, target, external_id)
     );
+    CREATE TABLE IF NOT EXISTS reconciliations (
+      slot_id TEXT PRIMARY KEY NOT NULL REFERENCES slots(id),
+      external_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS due_slots ON slots(state, due_at);
   `);
   // Additive migration for databases created in Phases 2-3.
   inTransaction(database, () => {

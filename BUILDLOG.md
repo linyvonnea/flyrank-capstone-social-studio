@@ -145,3 +145,43 @@ another message. The live URL is in EVIDENCE.md; the supporting screenshot is
 still to be captured by the user. Phase 4's runtime gate is passed. The automatic
 worker, scheduling two minutes out, and actual process-kill recovery remain
 Phase 5 work.
+
+## 2026-12-01 - Phase 5 scheduling, history, and hardening
+
+**AI assistance:** Codex implemented the database-polling worker, integrated
+API/worker startup and standalone worker CLI, bounded batches, graceful shutdown,
+retry backoff, escaped HTML history, operator-confirmed receipt reconciliation,
+the two-minute real scheduling checkpoint, mock-only recovery harness, thirteen
+additional tests, and GitHub Actions test configuration. No AI generation service,
+paid API, or background-job dependency was added.
+
+**Crash experiment:** A test-only process wraps the persistent mock adapter and
+pauses after the second provider-side post commits, before local receipt commit.
+The harness sends SIGKILL and launches a new worker against the same database.
+One job was complete, one accepted without its receipt, and one pending. Recovery
+finished with three posts, three receipts, exactly three successes, one interrupted
+attempt, and no duplicates. The normal test suite advances the recovery clock;
+the standalone checkpoint was also executed with the real 30-second lease.
+
+**Review and corrections:** A first HTML test assumed the HTTP helper returned
+headers; it did not. The helper was extended for response-header assertions. The
+existing health test's whole-helper-result equality then included the new headers
+and failed; it was corrected to assert the HTTP status and JSON body explicitly.
+The final suite passes. The manual publish checkpoint was also adjusted to accept
+a cached first response if the automatic worker wins the race, while still
+requiring exactly one successful publish and matching external IDs.
+
+**Reconciliation boundary:** Operators can record an existing message they have
+actually inspected. Adapters validate its destination/shape; mocks check the
+stored remote post. Mastodon confirmation is explicitly human-attested and is
+marked `OPERATOR_CONFIRMED` in history with an audit note. It does not perform
+another publish or pretend to independently verify remote content. Expired unknown
+outcomes are never automatically declared absent and reposted.
+
+**Verification:** All 75 tests passed. The actual server entrypoint and automatic
+worker passed a separate temporary HTTP scheduler checkpoint for both mocks;
+the history page and its CSP also passed. Secret/database/dependency paths are
+ignored and absent from Git history. Test data/processes were removed. No real
+message was published by Codex in this phase. Yvonne's final live two-minute
+scheduling checkpoint and screenshot remain pending; CI is configured but has
+not yet been observed running on GitHub.

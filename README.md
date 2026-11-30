@@ -3,16 +3,16 @@
 FlyRank Backend Track capstone: turn one stored Markdown blog post into reviewed,
 scheduled social variants through interchangeable publisher adapters.
 
-**Current phase: 4 - adapters and idempotent publishing.** The API stores Markdown,
-generates validated variants, requires review, and publishes due approved slots
-through Mock X, Mock LinkedIn, or Mastodon. Mock and simulated-provider checks
-pass; the owned real-account checkpoint also passed. Automatic worker polling
-and the full mid-batch restart gate arrive in Phase 5.
+**Current phase: 5 - scheduling, history, and hardening.** The API stores Markdown,
+generates validated variants, requires review, and automatically publishes due
+approved slots through Mock X, Mock LinkedIn, or Mastodon. All 75 tests and the
+real-time mock crash/restart checkpoint pass. A live Mastodon publish and receipt
+reuse passed; the final two-minute automatic real-target checkpoint remains.
 
-## Planned architecture
+## Architecture
 
-Phases 2-4 implement stored posts, validation, review, durable schedule records,
-the publisher seam, and publish history. The automatic due-job worker is planned.
+SQLite stores the content, review state, calendar, attempts, and receipts. A
+polling worker shares the publishing service with the manual publish endpoint.
 
 ```mermaid
 flowchart TD
@@ -26,7 +26,7 @@ flowchart TD
   D --> I["Attempts and publish history"]
 ```
 
-## Planned stack
+## Stack
 
 - JavaScript with Node.js 24 and Express.
 - SQLite for source posts, variants, schedules, receipts, and publish attempts.
@@ -35,7 +35,7 @@ flowchart TD
 - A worker that polls durable database jobs and resumes after a restart.
 
 The first version accepts pasted Markdown. Source URL fetching is outside its
-initial scope. Development defaults to mock publishers; real publishing will
+initial scope. Development defaults to mock publishers; real publishing does
 require an approved variant and locally configured test-account credentials.
 
 ## Build phases
@@ -46,21 +46,28 @@ require an approved variant and locally configured test-account credentials.
 | 2. Ingestion and generation | One stored post produces distinct valid variants; a bad variant is blocked | Implemented; all 19 Phase 2 tests pass with local dependencies |
 | 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Implemented; 37 tests passed at Phase 3; live checkpoint command provided |
 | 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | Passed: 62 tests, local mock HTTP, and owned Mastodon checkpoint; see EVIDENCE.md |
-| 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | Pending |
+| 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | 75 tests, automatic mock HTTP, and actual SIGKILL/30-second recovery pass; two-minute live checkpoint pending |
 
 ## Running the project
 
 Prerequisites: Node.js 24 or newer and npm. From the repository root:
 
 ```bash
-npm install
+npm ci
 npm run seed
 npm start
 ```
 
-After installation and seeding, the run command is `npm start`. The API listens
-at `http://localhost:3001`. Use `npm run dev` for automatic restarts while editing.
+After installation and seeding, the one run command is `npm start`: it starts the
+API and worker together. The API listens at `http://localhost:3001`; open
+`http://localhost:3001/history` for the calendar, attempts, and message links.
+Use `npm run dev` for automatic restarts while editing.
 No external account or token is needed for the mock checkpoints.
+
+For separate processes, run `WORKER_ENABLED=false npm start` for the API and
+`npm run worker` in another terminal. The explicit standalone worker command
+always starts a worker. Both use the same database. The SQL lease also protects
+against overlapping workers; there is no in-memory job queue to reconstruct.
 
 `npm run seed` creates `sample-post` and its three draft variants. It preserves
 existing data and can be repeated without adding duplicates. Runtime data lives
@@ -156,6 +163,7 @@ and adds the profile's structure and hashtags. It does not use an AI service.
 | Endpoint | Result |
 | --- | --- |
 | `GET /health` | Health response |
+| `GET /`, `GET /history` | Root redirects to the HTML calendar/history page, which refreshes every five seconds |
 | `GET /profiles` | Profile length, hashtag, and structure settings |
 | `POST /posts` | Store `{ "title": "...", "markdown": "..." }`; return `201` |
 | `GET /posts/:id` | Retrieve the stored source; unknown ID returns `404` |
@@ -170,6 +178,7 @@ and adds the profile's structure and hashtags. It does not use an AI service.
 | `GET /slots`, `GET /slots/:id` | Read the calendar or a saved slot |
 | `POST /slots/:id/cancel` | Cancel a queued slot before editing or rejecting its variant |
 | `POST /slots/:id/publish` | Publish a due approved snapshot; `201` for a new receipt or `200` for a saved receipt |
+| `POST /slots/:id/reconcile` | Record an operator-confirmed existing message for an unresolved slot; does not send a message |
 | `GET /publish-history?slot_id=...` | Inspect attempts, outcomes, error codes, and external URLs |
 | `GET /mock-posts/:id` | Open an escaped HTML preview of a local mock post |
 | `GET /mock-posts/:id/json` | Inspect a mock post's stored fields |
@@ -271,8 +280,9 @@ npm run checkpoint:publish
 
 This creates a sample campaign and exercises both mock bindings. It approves the
 local demo variants, schedules them two seconds out, waits until due, and calls
-publish twice for each. Expect `201` then `200`, one successful attempt, and the
-same external ID. It prints HTML preview links. The default checkpoint refuses
+publish twice for each. Expect one successful attempt and the same external ID.
+The calls return `201` then `200` if the endpoint sends first, or `200` twice if
+the automatic worker already completed the slot. It prints HTML preview links. The default checkpoint refuses
 real destinations and contacts no real platform.
 
 Each adapter implements the same contract:
@@ -335,11 +345,68 @@ Mastodon documents key retention of **up to one hour**. The app stops uncertain
 retries after 30 minutes from the first attempt and holds `needs_reconciliation`;
 it does not silently declare success or resend beyond that window. Provider cache
 loss is outside a local database's control. Saved receipts are reusable without
-calling the provider again. Operator reconciliation tooling and automatic polling
-remain Phase 5 hardening work. Inspect the owned account and history before
+calling the provider again. Inspect the owned account and history before
 creating another campaign after an uncertain real response.
 
 Reference: [Mastodon publishing API](https://docs.joinmastodon.org/methods/statuses/#publish).
+
+## Phase 5 scheduler and recovery checkpoints
+
+With the server running, exercise automatic mock publishing:
+
+```bash
+npm run checkpoint:scheduler
+```
+
+The script approves local demo variants, schedules them two seconds ahead, and
+waits for worker history without sending a publish request. Only after automatic
+success does it call the publish endpoint to prove saved-receipt reuse.
+
+The real-target acceptance probe schedules a new reviewed message **two minutes**
+ahead. It requires the existing Mastodon configuration and a fresh `PUBLISH`
+confirmation:
+
+```bash
+npm run checkpoint:scheduler -- --real
+```
+
+See [Phase 5 checkpoints](docs/PHASE5_CHECKPOINTS.md). Each full checkpoint run
+creates a new campaign; rerunning it intentionally creates a new message.
+
+The crash/restart proof needs no server, credentials, or real account:
+
+```bash
+npm run checkpoint:recovery
+```
+
+It creates a temporary database and test worker, completes one slot, stores the
+second mock post, then sends `SIGKILL` before its local receipt commits. A new
+worker resumes other jobs and recovers the interrupted claim after the real
+30-second lease expires. Expect three posts, three receipts, three successes, one
+interrupted attempt, and zero duplicates. The temporary processes/data are removed.
+Fault injection lives in a mock-only test fixture, not in a production adapter.
+
+The worker polls every `WORKER_POLL_MS` (default 1000), processes at most
+`WORKER_BATCH_SIZE` slots per batch (default 25), and waits for a batch before the
+next poll. It retries with exponential backoff capped at 60 seconds, respecting a
+longer provider Retry-After. Failures do not stop unrelated due jobs. Graceful
+shutdown finishes the current publish and starts no more slots; abrupt shutdown
+relies on the durable lease. A stopped process cannot publish while it is down:
+overdue jobs resume at startup, subject to approval and safe-retry checks.
+
+## Uncertain-message reconciliation
+
+Open `/history` and inspect the owned account. An unresolved post is never
+silently treated as absent. After observing the exact existing message, an
+operator can attach its receipt using `POST /slots/:id/reconcile` with
+`{ "external_id": "...", "url": "...", "confirm": true, "note": "What I checked" }`.
+Only unresolved slots qualify; active claims are refused. The adapter validates
+the receipt's destination/shape (mocks also check their stored post), and the
+transaction records a single `success` with `OPERATOR_CONFIRMED`, its note, and
+the receipt. This is an explicit human attestation; Mastodon content is not
+independently verified by a network lookup. It does not call publish. Duplicate
+confirmations reuse the receipt, and mismatches are refused. See the checkpoint
+guide for the complete curl example.
 
 ## Tests
 
@@ -350,9 +417,12 @@ npm test
 Tests cover ingestion, source isolation, generation/validation, review transitions,
 stale decisions, scheduling gates, UTC normalization, duplicate requests, frozen
 snapshots, cancellation, adapters, provider-key reuse, durable receipts, expired
-claims, late-worker fencing, and persistence. Mastodon tests use injected HTTP
-responses and do not contact a live account. The HTTP helper exercises Express and its JSON middleware
-through in-memory request/response streams without binding a network port.
+claims, late-worker fencing, persistence, scheduling, reconciliation, and escaped
+history HTML. Mastodon tests use injected HTTP responses and do not contact a
+live account. HTTP unit tests use in-memory streams. The process-restart test
+really sends SIGKILL, then advances the recovery worker's clock past its lease
+to keep the suite fast; `checkpoint:recovery` repeats it with real wall-clock
+expiry. GitHub Actions runs `npm ci` and `npm test` on pushes and pull requests.
 See [EVIDENCE.md](EVIDENCE.md) for the executed results. The current suite uses this
 repository's own Express installation; the earlier fallback remains in the build
 log as historical context.
@@ -364,6 +434,14 @@ accepts a post and the worker crashes before saving the response. The design use
 durable receipts, provider idempotency where available, and an explicit
 `needs_reconciliation` state for unresolved outcomes. It does not promise
 unlimited exactly-once delivery across external services.
+
+This is a single-user local service bound to `127.0.0.1`, with trusted local
+reviewers and no authentication or tenant isolation. It requires the Node
+process to be running to publish on time. Source ingestion supports pasted
+Markdown, not URL fetching. Tone checks enforce explicit structural rules, not
+general semantic judgment. Database backups and remote-provider cache retention
+remain operational concerns; a lost provider key cannot be repaired by a local
+uniqueness constraint.
 
 ## Submission documents
 

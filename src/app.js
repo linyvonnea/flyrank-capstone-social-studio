@@ -7,6 +7,7 @@ const { getSlot, listSlots, scheduleVariant, cancelSlot } = require("./slots");
 const { publisherBinding } = require("./publisher-config");
 const { createPublishingService, publishHistory } = require("./publishing");
 const { renderMockPreview } = require("./publishers/preview");
+const { renderHistory } = require("./history-view");
 
 function assertBody(body, allowedFields) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -22,6 +23,10 @@ function createApp({ database, publisherFor = publisherBinding, publishingServic
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", (req, res) => res.json({ status: "ok" }));
+  app.get("/", (req, res) => res.redirect("/history"));
+  app.get("/history", (req, res) => res
+    .set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+    .type("html").send(renderHistory({ slots: listSlots(database), attempts: publishHistory(database), reconciliations: database.prepare("SELECT * FROM reconciliations ORDER BY created_at").all() })));
   app.get("/profiles", (req, res) => res.json({ profiles: PROFILES }));
 
   app.post("/posts", (req, res) => {
@@ -74,6 +79,11 @@ function createApp({ database, publisherFor = publisherBinding, publishingServic
   app.post("/slots/:id/publish", async (req, res) => {
     if (req.body !== undefined) assertBody(req.body, []);
     const result = await publishing.publishSlot(req.params.id);
+    res.status(result.created ? 201 : 200).json(result.receipt);
+  });
+  app.post("/slots/:id/reconcile", (req, res) => {
+    assertBody(req.body, ["external_id", "url", "confirm", "note"]);
+    const result = publishing.reconcileSlot(req.params.id, req.body);
     res.status(result.created ? 201 : 200).json(result.receipt);
   });
   app.get("/publish-history", (req, res) => {

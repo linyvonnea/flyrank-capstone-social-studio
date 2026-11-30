@@ -16,4 +16,4 @@ function renderMockPreview(post) {
     </main></body></html>`;
 }
 
-module.exports = { renderMockPreview };
+module.exports = { renderMockPreview, escapeHtml };

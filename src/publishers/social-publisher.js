@@ -17,6 +17,12 @@ class SocialPublisher {
   async publish({ text, idempotencyKey, target }) {
     throw new PublishError("ADAPTER_NOT_IMPLEMENTED", "permanent");
   }
+
+  // Operator attestation only: validate a supplied receipt's destination/shape.
+  // This does not assert that a human's observation of a remote post is true.
+  validateReceipt() {
+    throw new PublishError("RECONCILIATION_UNSUPPORTED", "permanent");
+  }
 }
 
 module.exports = { SocialPublisher, PublishError };

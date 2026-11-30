@@ -79,8 +79,9 @@ destination, and asks you to type `PUBLISH`. Read them before approving. If you
 decline, the variant remains a draft. On approval it schedules the post two
 seconds out, waits until due, and calls publish twice for that same slot.
 
-Expect `201`, then `200`, matching external IDs, one successful history record,
-and one live message URL. The second call should reuse the saved receipt without
+Expect matching external IDs, one successful history record, and one live
+message URL. Calls return `201`, then `200`, or `200` twice if the automatic
+worker completed the slot first. Repeated calls reuse the saved receipt without
 another Mastodon request. Rerunning the entire checkpoint creates a NEW campaign
 and intentionally publishes a new message; use the same slot to test retries.
 
@@ -94,13 +95,14 @@ the public repository.
 Add to EVIDENCE.md, or share for the next documentation update:
 
 - The live message URL and slot ID.
-- The checkpoint's `PASS` lines showing `201`, `200`, and matching external IDs.
+- The checkpoint's `PASS` lines and matching external IDs.
 - The screenshot path, if saved.
 
 If the result is uncertain, inspect `/publish-history` and the owned account
 before starting another campaign. Jobs outside the safe retry window are held
 for reconciliation rather than automatically reposted. The automatic due-job
-worker and operator recovery tools are Phase 5 work.
+worker and operator confirmation tools are documented in
+[Phase 5 checkpoints](PHASE5_CHECKPOINTS.md).
 
 ## API references
 

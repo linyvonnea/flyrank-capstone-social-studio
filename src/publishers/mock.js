@@ -8,6 +8,12 @@ class MockPublisher extends SocialPublisher {
     this.database = database;
   }
 
+  validateReceipt({ externalId, url, target, text, idempotencyKey }) {
+    const post = this.database.prepare("SELECT * FROM mock_posts WHERE id = ? AND idempotency_key = ?").get(externalId, idempotencyKey);
+    if (!post || post.publisher !== this.name || post.target !== target || post.text !== text || url !== `/mock-posts/${post.id}`) throw new PublishError("RECEIPT_TARGET_INVALID", "permanent");
+    return { externalId: post.id, url };
+  }
+
   async publish({ text, idempotencyKey, target }) {
     return inTransaction(this.database, () => {
       let post = this.database.prepare("SELECT * FROM mock_posts WHERE idempotency_key = ?").get(idempotencyKey);

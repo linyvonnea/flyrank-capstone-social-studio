@@ -32,7 +32,7 @@ function request(app, method, url, body, { raw = false } = {}) {
         const rawResponse = Buffer.concat(chunks);
         const payload = rawResponse.subarray(rawResponse.indexOf("\r\n\r\n") + 4);
         const isJson = String(res.getHeader("content-type")).includes("application/json");
-        resolve({ status: res.statusCode, body: isJson ? JSON.parse(payload.toString()) : payload.toString() });
+        resolve({ status: res.statusCode, headers: res.getHeaders(), body: isJson ? JSON.parse(payload.toString()) : payload.toString() });
       } catch (error) { reject(error); }
       setImmediate(() => socket.destroy());
     });

@@ -19,6 +19,15 @@ class MastodonPublisher extends SocialPublisher {
     this.fetch = fetchImpl;
   }
 
+  validateReceipt({ externalId, url, target }) {
+    try {
+      const frozen = JSON.parse(target);
+      const parsed = new URL(url);
+      if (!/^\d+$/u.test(externalId) || parsed.protocol !== "https:" || parsed.origin !== frozen.baseUrl || parsed.username || parsed.password || parsed.search || parsed.hash || !parsed.pathname.endsWith(`/${externalId}`)) throw new Error();
+      return { externalId, url: parsed.href };
+    } catch { throw new PublishError("RECEIPT_TARGET_INVALID", "permanent"); }
+  }
+
   async verifyAccount() {
     const environment = this.environment;
     let base;

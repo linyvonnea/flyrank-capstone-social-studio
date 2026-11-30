@@ -90,7 +90,9 @@ function createPublishingService({ database, publisherFactory = (name) => create
       const current = getSlot(database, decision.slot.id);
       if (current.lease_owner !== decision.owner) return;
       const state = failure.kind === "retryable" ? "queued" : failure.kind === "permanent" ? "failed" : "needs_reconciliation";
-      const retryAt = state === "failed" ? null : new Date(now() + Math.max(1000, failure.retryAfterMs)).toISOString();
+      const number = database.prepare("SELECT attempt_number FROM publish_attempts WHERE id = ?").get(decision.attemptId).attempt_number;
+      const backoff = Math.min(60000, 1000 * 2 ** Math.min(number - 1, 6));
+      const retryAt = state === "failed" ? null : new Date(now() + Math.max(backoff, failure.retryAfterMs)).toISOString();
       database.prepare("UPDATE slots SET state = ?, lease_owner = NULL, lease_expires_at = NULL, next_attempt_at = ?, updated_at = ? WHERE id = ?")
         .run(state, retryAt, iso(), decision.slot.id);
     });
@@ -134,7 +136,35 @@ function createPublishingService({ database, publisherFactory = (name) => create
     return committed;
   }
 
-  return { publishSlot };
+  function reconcileSlot(id, input) {
+    if (input.confirm !== true || typeof input.note !== "string" || !input.note.trim() || input.note.length > 500 || typeof input.external_id !== "string" || !input.external_id || typeof input.url !== "string" || !input.url) {
+      throw new HttpError(400, "Supply external_id, url, confirm: true, and a non-empty note of at most 500 characters after checking the remote message");
+    }
+    return inTransaction(database, () => {
+      const slot = getSlot(database, id);
+      const existing = receiptFor(slot.idempotency_key);
+      if (existing) {
+        if (existing.external_id !== input.external_id || existing.url !== input.url) throw new HttpError(409, "A different receipt already exists");
+        return { receipt: existing, created: false };
+      }
+      if (slot.state !== "needs_reconciliation") throw new HttpError(409, "Only an unresolved slot without an active lease can be reconciled");
+      const variant = getVariant(database, slot.variant_id);
+      if (variant.status !== "approved" || variant.revision !== slot.approved_revision || variant.approved_revision !== slot.approved_revision || variant.text !== slot.text || variant.profile !== slot.profile) throw new HttpError(409, "The original approved snapshot must still match");
+      let result;
+      try { result = publisherFactory(slot.publisher).validateReceipt({ externalId: input.external_id, url: input.url, target: slot.target, text: slot.text, idempotencyKey: slot.idempotency_key }); }
+      catch { throw new HttpError(422, "Receipt does not match this publisher and destination"); }
+      database.prepare("INSERT INTO publish_receipts (idempotency_key, slot_id, publisher, target, external_id, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(slot.idempotency_key, id, slot.publisher, slot.target, result.externalId, result.url, iso());
+      database.prepare("INSERT INTO reconciliations (slot_id, external_id, url, note, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, result.externalId, result.url, input.note.trim(), iso());
+      attempt(id, "success", "OPERATOR_CONFIRMED", { external_id: result.externalId, url: result.url });
+      database.prepare("UPDATE slots SET state = 'published', lease_owner = NULL, lease_expires_at = NULL, next_attempt_at = NULL, updated_at = ? WHERE id = ?").run(iso(), id);
+      database.prepare("UPDATE variants SET status = 'published', updated_at = ? WHERE id = ?").run(iso(), slot.variant_id);
+      return { receipt: receiptFor(slot.idempotency_key), created: true };
+    });
+  }
+
+  return { publishSlot, reconcileSlot };
 }
 
 function publishHistory(database, slotId) {

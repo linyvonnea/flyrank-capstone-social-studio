@@ -10,8 +10,9 @@ https://github.com/linyvonnea/flyrank-capstone-social-studio.
 
 ## Required runtime probes
 
-Phase 2–4 results are recorded below. The live Mastodon checkpoint passed on
-December 1, 2026 (Asia/Manila). Automatic worker probes remain pending.
+Phase 2–5 results are recorded below. The live Mastodon checkpoint and mock
+process-kill recovery passed on December 1, 2026 (Asia/Manila). The final live
+two-minute automatic scheduling transcript remains pending.
 
 | Requirement / probe | Evidence to capture | Result |
 | --- | --- | --- |
@@ -22,10 +23,10 @@ December 1, 2026 (Asia/Manila). Automatic worker probes remain pending.
 | Real adapter | Approved, scheduled post appears on the owned bot-permitted target with a live URL | Passed: live URL and user transcript below; persisted receipt independently inspected |
 | Adapter seam | `configuration-only adapter swap changes the actual mock destination` | Passed through real mock implementations; Mastodon implementation also exercised live |
 | Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Passed for persistent mocks, simulated acceptance/timeout, and live same-slot Mastodon receipt reuse |
-| Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Database reopen, interrupted claim, and late completion tests passed; automatic worker/process-kill probe pending |
-| Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Passed in API/service tests; worker checkpoint pending |
-| Secret hygiene | `.env.example` tracked; `.env` and local data ignored | Phase 1 rules verified; final history scan pending |
-| Stranger setup | Clean checkout, seed, and documented one-command startup | Own dependencies and seed work; clean-checkout and live checkpoint evidence pending |
+| Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Passed: real SIGKILL after mock acceptance, new process, real 30-second lease, three posts/receipts, zero duplicates |
+| Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Passed: JSON and escaped HTML, operator notes, and actual temporary HTTP checkpoint |
+| Secret hygiene | `.env.example` tracked; `.env` and local data ignored | Ignore checks and Git history path checks passed; tokens were kept local |
+| Stranger setup | Clean checkout, seed, and documented one-command startup | Current startup/worker and earlier repeatable seed verified; fresh install delegated to the added CI, whose first run is pending |
 
 ## Phase 2 executed checks
 
@@ -152,8 +153,8 @@ todo 0
 Additional tests cover approval and time gates, mock payload/key conflicts,
 indefinite cached receipt reuse, retry delays, permanent failures, changed account
 or origin, disabled real publishing, invalid HTTPS targets, and sanitized uncertain
-responses. Mastodon tests use injected HTTP responses only. No external account
-was contacted and no live message has been verified here.
+responses. Mastodon automated tests use injected HTTP responses only. The
+subsequent user-run live checkpoint is recorded in its own section below.
 
 The `scripts/check-publish.js` mock checkpoint was executed against a temporary
 server on an OS-assigned loopback port with an isolated on-disk database. It used
@@ -169,10 +170,8 @@ Persisted counts: {"mockPosts":2,"receipts":2,"successes":2,"reuses":2}
 The temporary server and database were removed afterward. Reproduce with
 `npm run checkpoint:publish` while the local server is running.
 `npm run checkpoint:publish -- --real` is the separate, explicitly reviewed real
-account checkpoint; it has not been executed here. Follow [the setup guide](docs/MASTODON_SETUP.md)
-and add the live URL, slot ID, PASS lines, and message screenshot before marking
-the real-adapter gate complete. The automatic worker has not been implemented;
-service/database restart tests do not substitute for the Phase 5 process-kill probe.
+account checkpoint; Yvonne's successful run is recorded below. The later Phase 5
+process-kill proof is separate from these service/database restart tests.
 
 ## Phase 4 live Mastodon checkpoint
 
@@ -204,11 +203,85 @@ publish and saved-receipt reuse. It does not substitute for a worker crash after
 remote acceptance but before local receipt storage. The screenshot is pending
 and is supporting evidence, not a substitute for the transcript and receipt.
 
+## Phase 5 executed checks
+
+Date: December 1, 2026, Asia/Manila. Runtime: Node.js 24.2.0. Normal `npm test`:
+
+```text
+tests 75
+suites 0
+pass 75
+fail 0
+cancelled 0
+skipped 0
+todo 0
+```
+
+Additional executed tests include:
+
+- `worker publishes due approved jobs, leaves future jobs alone, and does not resend`
+- `bounded batches resume from stored jobs without an in-memory queue`
+- `a rate-limited job waits while another due job completes`
+- `held uncertain jobs and active leases are not polled repeatedly`
+- `overlapping ticks share work and graceful stop does not start the rest of a batch`
+- `invalid approved snapshots are parked without starving other jobs`
+- `SIGKILL mid-publish and process restart recover one post per slot`
+- `operator confirmation records an existing post without publishing again`
+- `active claims cannot be reconciled and repeated confirmation creates one success`
+- `history page exposes attempts and escapes operator notes and unsafe links`
+
+The unit-suite process test uses a real SIGKILL but advances the restarted
+worker's clock by 31 seconds. Separately, `node scripts/check-recovery.js` ran
+with real wall-clock expiry and actual separate worker processes. Output:
+
+```text
+PASS: killed the worker mid-batch after remote mock acceptance: 2 posts, 1 receipt.
+Restarted worker; waiting for the persisted 30-second lease to expire.
+PASS: restart completed all 3 slots: 3 posts, 3 receipts, 3 successes, 1 interrupted attempt, 0 duplicates.
+PASS: replaying every completed slot reused its receipt without an adapter call.
+```
+
+Reproduce with `npm run checkpoint:recovery`. The test adapter persists the
+second post before pausing; the parent kills the process at that exact point.
+One prior slot is already complete, and another is still pending. Assertions
+check three published variants/slots, three provider-side mock posts, three
+receipts, exactly three successes, and one interrupted attempt after recovery.
+The fixtures permit only mocks. This is not a live Mastodon crash experiment.
+
+The actual `src/server.js` entrypoint was also launched on a temporary loopback
+port with an isolated database, the worker enabled, and real publishing disabled.
+`scripts/check-scheduler.js` ran over HTTP, without initially sending a publish
+request. Observed output:
+
+```text
+PASS: mock_linkedin published automatically after due_at; retry returned 200 with the same external ID.
+PASS: mock_x published automatically after due_at; retry returned 200 with the same external ID.
+Scheduler checkpoint passed. View /history for the calendar and attempts.
+PASS: actual API/worker startup, automatic HTTP scheduling, and history page.
+```
+
+The HTML history route returned 200, contained both mock results, and sent the
+configured Content-Security-Policy. Test servers, workers, and temporary databases
+were removed afterward; no test changed the real account or published a message.
+
+Reconciliation tests prove that an explicit operator confirmation stores a
+receipt/visible note without another adapter publish, refuses active claims and
+invalid destinations, and creates one success under repeated confirmation. The
+Mastodon URL check is structural; the observation is a human attestation, not an
+independent remote content verification.
+
+`git check-ignore .env data/studio.db node_modules/` matched all three paths.
+`git log --all --format=%h -- .env 'data/*' 'node_modules/*'` returned no entries.
+These files are absent from tracked history. The CI workflow now installs from
+the lockfile on Node 24 and runs the suite; its first GitHub execution has not
+been observed yet.
+
 ## Manual evidence still needed
 
 - A screenshot of a single real published message, showing the test account and
   timestamp; include its URL in the evidence text.
-- Publish-history output after the retry/restart checkpoint.
+- `npm run checkpoint:scheduler -- --real`: approve a message two minutes ahead,
+  then record its automatic-success PASS line, slot ID, and live URL.
 - Account tokens, local `.env` contents, and authorization headers must be absent
   from screenshots and transcripts.
 
