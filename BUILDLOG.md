@@ -185,3 +185,30 @@ ignored and absent from Git history. Test data/processes were removed. No real
 message was published by Codex in this phase. Yvonne's final live two-minute
 scheduling checkpoint and screenshot remain pending; CI is configured but has
 not yet been observed running on GitHub.
+
+## 2026-12-01 - Final live gate and submission evidence
+
+Yvonne ran the real two-minute scheduling checkpoint and supplied the successful
+transcript and live message URL. Codex checked the saved slot, receipt, and
+attempts read-only: the job was scheduled approximately two minutes ahead, its
+first publish started 840 ms after due_at, and the retry reused the single saved
+receipt. One success and one reuse were recorded. No additional real message was
+published during inspection.
+
+The supplied PNG shows the local calendar and publish-history tables. Codex
+inspected it, preserved its pixels, and renamed it from
+`docs/mastodon-live-message.png` to `docs/publish-history.png` so the filename and
+caption accurately describe the evidence. It was embedded in README.md and
+EVIDENCE.md. No live-page screenshot is claimed.
+
+A temporary `git archive HEAD` source copy was installed with offline npm ci,
+using copied npm cache archives rather than the project's node_modules. All 65
+lockfile dependencies installed, all 75 tests passed, and the seed command
+completed successfully twice. Temporary data/processes/cache were removed. The
+GitHub Actions page was unavailable from this runner; CI status is not invented
+or used as a substitute for the executed local proof.
+
+The core capstone gates are now complete. README.md links the architecture,
+one-command startup after installation/seeding, known limitations, and evidence.
+The final documentation/image commit still needs to be pushed before submitting
+the dedicated public repository URL through the portal.

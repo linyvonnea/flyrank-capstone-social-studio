@@ -3,11 +3,13 @@
 FlyRank Backend Track capstone: turn one stored Markdown blog post into reviewed,
 scheduled social variants through interchangeable publisher adapters.
 
-**Current phase: 5 - scheduling, history, and hardening.** The API stores Markdown,
-generates validated variants, requires review, and automatically publishes due
-approved slots through Mock X, Mock LinkedIn, or Mastodon. All 75 tests and the
-real-time mock crash/restart checkpoint pass. A live Mastodon publish and receipt
-reuse passed; the final two-minute automatic real-target checkpoint remains.
+**Status: core capstone complete.** The API stores Markdown, generates validated
+variants, requires review, and automatically publishes due approved slots through
+Mock X, Mock LinkedIn, or Mastodon. All 75 tests, the real-time mock crash/restart
+checkpoint, and the live two-minute Mastodon scheduler checkpoint pass. A fresh
+tracked-source copy also installed from the lockfile and passed all 75 tests.
+See [EVIDENCE.md](EVIDENCE.md) for transcripts, timing, receipts, and the limits of
+each proof.
 
 ## Architecture
 
@@ -46,7 +48,14 @@ require an approved variant and locally configured test-account credentials.
 | 2. Ingestion and generation | One stored post produces distinct valid variants; a bad variant is blocked | Implemented; all 19 Phase 2 tests pass with local dependencies |
 | 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Implemented; 37 tests passed at Phase 3; live checkpoint command provided |
 | 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | Passed: 62 tests, local mock HTTP, and owned Mastodon checkpoint; see EVIDENCE.md |
-| 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | 75 tests, automatic mock HTTP, and actual SIGKILL/30-second recovery pass; two-minute live checkpoint pending |
+| 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | Passed: 75 tests, actual SIGKILL/30-second mock recovery, and two-minute live Mastodon scheduling |
+
+## Publish-history evidence
+
+The local calendar records the live campaigns and each successful/reused attempt.
+The live message URLs and saved receipt timestamps are in EVIDENCE.md.
+
+![Calendar and publish history showing one successful publish and one reused receipt per live slot](docs/publish-history.png)
 
 ## Running the project
 
@@ -451,3 +460,6 @@ uniqueness constraint.
 
 Public repository: [linyvonnea/flyrank-capstone-social-studio](https://github.com/linyvonnea/flyrank-capstone-social-studio).
 Each build phase remains visible in the commit history.
+
+Submit the public repository URL through the internship portal. The repository
+is the submission; do not upload a ZIP or the codebase to the form.

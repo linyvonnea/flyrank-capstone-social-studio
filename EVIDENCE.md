@@ -10,9 +10,9 @@ https://github.com/linyvonnea/flyrank-capstone-social-studio.
 
 ## Required runtime probes
 
-Phase 2–5 results are recorded below. The live Mastodon checkpoint and mock
-process-kill recovery passed on December 1, 2026 (Asia/Manila). The final live
-two-minute automatic scheduling transcript remains pending.
+Phase 2–5 results are recorded below. The live two-minute Mastodon scheduling
+checkpoint, receipt reuse, mock process-kill recovery, and fresh-copy installation
+all passed on December 1, 2026 (Asia/Manila).
 
 | Requirement / probe | Evidence to capture | Result |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ two-minute automatic scheduling transcript remains pending.
 | Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Passed: real SIGKILL after mock acceptance, new process, real 30-second lease, three posts/receipts, zero duplicates |
 | Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Passed: JSON and escaped HTML, operator notes, and actual temporary HTTP checkpoint |
 | Secret hygiene | `.env.example` tracked; `.env` and local data ignored | Ignore checks and Git history path checks passed; tokens were kept local |
-| Stranger setup | Clean checkout, seed, and documented one-command startup | Current startup/worker and earlier repeatable seed verified; fresh install delegated to the added CI, whose first run is pending |
+| Stranger setup | Clean checkout, seed, and documented one-command startup | Passed: fresh tracked-source copy, isolated offline npm ci, 75 tests, seed twice, plus actual entrypoint/worker HTTP proof |
 
 ## Phase 2 executed checks
 
@@ -200,8 +200,9 @@ attempt 2: reused, external_id 117706304272592673
 
 No additional message was published during that inspection. This proves a live
 publish and saved-receipt reuse. It does not substitute for a worker crash after
-remote acceptance but before local receipt storage. The screenshot is pending
-and is supporting evidence, not a substitute for the transcript and receipt.
+remote acceptance but before local receipt storage. The later publish-history
+screenshot below includes this campaign and is supporting evidence for its saved
+state, not a screenshot of the live Mastodon page itself.
 
 ## Phase 5 executed checks
 
@@ -272,18 +273,70 @@ independent remote content verification.
 
 `git check-ignore .env data/studio.db node_modules/` matched all three paths.
 `git log --all --format=%h -- .env 'data/*' 'node_modules/*'` returned no entries.
-These files are absent from tracked history. The CI workflow now installs from
-the lockfile on Node 24 and runs the suite; its first GitHub execution has not
-been observed yet.
+These files are absent from tracked history. The CI workflow installs from the
+lockfile on Node 24 and runs the suite. GitHub CI status could not be retrieved
+from this runner and is not claimed as observed; local fresh-install proof follows.
 
-## Manual evidence still needed
+## Phase 5 live automatic scheduling checkpoint
 
-- A screenshot of a single real published message, showing the test account and
-  timestamp; include its URL in the evidence text.
-- `npm run checkpoint:scheduler -- --real`: approve a message two minutes ahead,
-  then record its automatic-success PASS line, slot ID, and live URL.
-- Account tokens, local `.env` contents, and authorization headers must be absent
-  from screenshots and transcripts.
+Date: December 1, 2026, Asia/Manila. Yvonne ran
+`npm run checkpoint:scheduler -- --real`, reviewed the exact message/destination,
+and approved the campaign. Supplied terminal output:
 
-Screenshots are supporting evidence. API responses and executed tests should
-provide the primary proof of validation, review gating, and retry behavior.
+```text
+PASS: mastodon published automatically after due_at; retry returned 200 with the same external ID.
+Slot: e735c0e9-216d-4de5-a76d-17d42429f2df
+Message/preview: https://mastodon.social/@linyvonne59/117706463295408580
+Scheduler checkpoint passed. View /history for the calendar and attempts.
+```
+
+[Automatically published message](https://mastodon.social/@linyvonne59/117706463295408580).
+Read-only database inspection independently confirmed:
+
+```text
+slot.created_at: 2026-11-30T16:59:32.872Z
+slot.due_at:     2026-11-30T17:01:32.864Z
+attempt 1 start: 2026-11-30T17:01:33.704Z
+receipt saved:  2026-11-30T17:01:34.816Z
+slot.state: published
+receipt count for slot: 1
+attempt 1: success, external_id 117706463295408580
+attempt 2: reused, external_id 117706463295408580
+```
+
+The schedule was approximately two minutes ahead (119,992 ms from row creation),
+and the worker started publishing 840 ms after due_at. The checkpoint did not
+send a publish request until it observed worker success; its later request
+returned the saved receipt. This is a separate campaign from the Phase 4 message,
+so two different live message URLs across the two checkpoints are intentional.
+
+Yvonne supplied the following screenshot of the local history page. It shows both
+published slots, one success and one reused receipt per slot, and a cancelled mock
+slot. It contains no token/settings screen. The file was renamed to accurately
+describe its contents; this is history evidence, not a live-message-page image.
+
+![Local calendar and history for the two live Mastodon checkpoints](docs/publish-history.png)
+
+## Fresh-copy installation and seed check
+
+A temporary directory was populated with `git archive HEAD`, with no existing
+node_modules, database, or local .env. The lockfile's 65 dependency archives were
+copied from the local npm content cache into a separate temporary cache; they
+were installed by npm, not copied from an existing node_modules tree.
+
+Executed inside that clean tracked-source copy:
+
+```bash
+npm ci --offline --ignore-scripts --no-audit --no-fund
+npm test
+npm run seed
+npm run seed
+```
+
+The isolated npm cache was passed through `npm_config_cache`. Output confirmed
+65 packages installed, all 75 tests passed, and both seed commands exited with
+status 0. The earlier seed proof documents the exact one-post/three-variant row
+counts after repeated runs. The temporary source, installation, cache, and data
+were removed. This verifies installation without relying on the existing project
+dependency tree. Network registry access and the remote GitHub CI execution were
+not part of this offline proof.
