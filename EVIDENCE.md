@@ -10,8 +10,8 @@ https://github.com/linyvonnea/flyrank-capstone-social-studio.
 
 ## Required runtime probes
 
-Phase 2–4 results are recorded below. The live Mastodon checkpoint and automatic
-worker probes remain pending; simulated HTTP is not evidence of a real message.
+Phase 2–4 results are recorded below. The live Mastodon checkpoint passed on
+December 1, 2026 (Asia/Manila). Automatic worker probes remain pending.
 
 | Requirement / probe | Evidence to capture | Result |
 | --- | --- | --- |
@@ -19,9 +19,9 @@ worker probes remain pending; simulated HTTP is not evidence of a real message.
 | Valid platform variants | `a stored post generates three distinct, valid, unapproved drafts` | Passed for all three profiles |
 | Invalid variant blocked | `bad manual variants name length, hashtag, and tone rules before saving`; `an invalid generated batch saves no partial review drafts` | Passed; `422`, named rule, zero invalid rows |
 | Review and schedule gate | `draft and rejected variants cannot be scheduled`; `approval records the exact revision and permits a frozen scheduled snapshot` | Passed: `409` for unapproved; `201` for approved |
-| Real adapter | Approved, scheduled post appears on the owned bot-permitted target with a live URL | Pending |
-| Adapter seam | `configuration-only adapter swap changes the actual mock destination` | Passed through real mock implementations; live Mastodon proof pending |
-| Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Passed for persistent mocks and simulated Mastodon acceptance/timeout; live real-target proof pending |
+| Real adapter | Approved, scheduled post appears on the owned bot-permitted target with a live URL | Passed: live URL and user transcript below; persisted receipt independently inspected |
+| Adapter seam | `configuration-only adapter swap changes the actual mock destination` | Passed through real mock implementations; Mastodon implementation also exercised live |
+| Idempotency | Same variant and slot, repeated and concurrent attempts, one remote/mock post | Passed for persistent mocks, simulated acceptance/timeout, and live same-slot Mastodon receipt reuse |
 | Durable recovery | Stop a worker mid-batch and mid-publish; restart; show receipts, attempts, and zero duplicates | Database reopen, interrupted claim, and late completion tests passed; automatic worker/process-kill probe pending |
 | Visible history | Successful, failed, interrupted, and uncertain attempts remain inspectable | Passed in API/service tests; worker checkpoint pending |
 | Secret hygiene | `.env.example` tracked; `.env` and local data ignored | Phase 1 rules verified; final history scan pending |
@@ -173,6 +173,36 @@ account checkpoint; it has not been executed here. Follow [the setup guide](docs
 and add the live URL, slot ID, PASS lines, and message screenshot before marking
 the real-adapter gate complete. The automatic worker has not been implemented;
 service/database restart tests do not substitute for the Phase 5 process-kill probe.
+
+## Phase 4 live Mastodon checkpoint
+
+Date: December 1, 2026, Asia/Manila (the saved receipt is November 30 in UTC).
+Yvonne ran `npm run checkpoint:publish -- --real`, reviewed the exact text and
+destination, and typed `PUBLISH`. User-provided terminal output:
+
+```text
+PASS: mastodon returned 201 then 200, one success, same external ID.
+Slot: 582bfcca-f5c1-48bb-a1c8-06aaf0e89de4
+Message/preview: https://mastodon.social/@linyvonne59/117706304272592673
+Real checkpoint passed. Capture the one live message and its URL for EVIDENCE.md.
+```
+
+[Published message](https://mastodon.social/@linyvonne59/117706304272592673).
+The configured visibility was `unlisted`. A read-only inspection of the local
+database independently confirmed:
+
+```text
+slot.state: published
+receipt.external_id: 117706304272592673
+receipt.created_at: 2026-11-30T16:21:08.260Z
+attempt 1: success, external_id 117706304272592673
+attempt 2: reused, external_id 117706304272592673
+```
+
+No additional message was published during that inspection. This proves a live
+publish and saved-receipt reuse. It does not substitute for a worker crash after
+remote acceptance but before local receipt storage. The screenshot is pending
+and is supporting evidence, not a substitute for the transcript and receipt.
 
 ## Manual evidence still needed
 

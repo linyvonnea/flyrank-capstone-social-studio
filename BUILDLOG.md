@@ -133,3 +133,15 @@ HTTP server: two mock posts, two receipts, two successes, and two reused attempt
 The temporary data was removed. No real account was contacted. The automatic worker, actual
 mid-batch process restart, and operator reconciliation tools remain Phase 5 work.
 The live Mastodon message and screenshot are still required to complete Phase 4.
+
+## 2026-12-01 - Phase 4 live gate
+
+Yvonne configured the owned Mastodon test account locally, verified its public
+identity, and ran the real checkpoint after approving the displayed text and
+destination. The supplied transcript shows `201` followed by `200` and the same
+external message ID. Codex inspected only the saved slot, receipt, and attempt
+records: one success and one reuse. It did not read the local token or publish
+another message. The live URL is in EVIDENCE.md; the supporting screenshot is
+still to be captured by the user. Phase 4's runtime gate is passed. The automatic
+worker, scheduling two minutes out, and actual process-kill recovery remain
+Phase 5 work.

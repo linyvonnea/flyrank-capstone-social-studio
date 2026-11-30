@@ -6,7 +6,7 @@ scheduled social variants through interchangeable publisher adapters.
 **Current phase: 4 - adapters and idempotent publishing.** The API stores Markdown,
 generates validated variants, requires review, and publishes due approved slots
 through Mock X, Mock LinkedIn, or Mastodon. Mock and simulated-provider checks
-pass; the owned real-account checkpoint remains pending. Automatic worker polling
+pass; the owned real-account checkpoint also passed. Automatic worker polling
 and the full mid-batch restart gate arrive in Phase 5.
 
 ## Planned architecture
@@ -45,7 +45,7 @@ require an approved variant and locally configured test-account credentials.
 | 1. Design | Profiles, publisher contract, data model, API, and non-goal documented | Pushed as `9ea5131` |
 | 2. Ingestion and generation | One stored post produces distinct valid variants; a bad variant is blocked | Implemented; all 19 Phase 2 tests pass with local dependencies |
 | 3. Review | Unapproved scheduling returns 4xx; approved scheduling succeeds | Implemented; 37 tests passed at Phase 3; live checkpoint command provided |
-| 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | 62 tests and local HTTP mock checkpoint pass; live Mastodon proof pending |
+| 4. Adapters and idempotency | Owned real target receives a message; retry creates one post | Passed: 62 tests, local mock HTTP, and owned Mastodon checkpoint; see EVIDENCE.md |
 | 5. Scheduling and hardening | Restart mid-batch, verify history and zero duplicates | Pending |
 
 ## Running the project
@@ -307,7 +307,8 @@ npm run checkpoint:publish -- --real
 The command prints the exact variant and destination, then waits for you to type
 `PUBLISH` before approving it. It publishes one Mastodon message and retries the
 same slot to verify receipt reuse. Capture that message and URL as described in
-the setup guide. Until the live evidence exists, the Phase 4 gate is pending.
+the setup guide. The initial live checkpoint passed; its URL, transcript, and
+saved database results are recorded in [EVIDENCE.md](EVIDENCE.md).
 
 ## Publish reliability and history
 
