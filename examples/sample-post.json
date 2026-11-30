@@ -1,0 +1,4 @@
+{
+  "title": "Reliable background work with durable queues",
+  "markdown": "# Reliable background work with durable queues\n\nA durable queue stores pending work so a restarted worker can continue processing it. Keep the source content, job state, and publish receipts in persistent storage.\n\nUse a stable idempotency key for retries, and keep a history of every attempt. Human approval should happen before a job becomes eligible to publish."
+}

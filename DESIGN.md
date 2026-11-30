@@ -40,7 +40,7 @@ target, approved revision, and text; configuration changes affect new jobs only.
 | Table | Main fields and invariant |
 | --- | --- |
 | `posts` | ID, title, stored Markdown, creation time; generation accepts a post ID and reads this row only |
-| `variants` | Post ID, profile, text, revision, approved revision, status: `draft/approved/rejected/published` |
+| `variants` | Post ID, profile, text, revision, approved revision, status: `draft/approved/rejected/published`; unique `(post_id, profile)` |
 | `slots` | Variant ID, UTC due time, frozen payload/target/adapter, key, state, lease owner/expiry, retry time; unique `(variant_id, due_at)` |
 | `publish_attempts` | Slot ID, attempt number, start/end, outcome, sanitized error, external ID; an interrupted attempt remains observable |
 | `publish_receipts` | Unique idempotency key, external ID, message URL, success time; successful slots are never resent |
@@ -56,6 +56,7 @@ be cancelled before editing; published variants remain immutable.
 | --- | --- |
 | `POST /posts`, `GET /posts/:id` | Store/retrieve the source Markdown |
 | `POST /posts/:id/variants`, `GET /posts/:id/variants` | Generate validated variants from storage; list previews |
+| `POST /posts/:id/variants/manual` | Phase 2 addition: validate a hand-written variant before saving it as a draft |
 | `PATCH /variants/:id` | Validate an edit and reset approval |
 | `POST /variants/:id/approve`, `POST /variants/:id/reject` | Explicit human review decisions |
 | `POST /variants/:id/slots` | Approved revision only; otherwise `409`; duplicate slot returns existing record |
@@ -79,5 +80,10 @@ be cancelled before editing; published variants remain immutable.
 **Phase 1 gate:** This design specifies the problem, profiles, contract, data model,
 API surface, and non-goal. Runtime behavior and failure probes are future gates;
 their evidence belongs in `EVIDENCE.md` after execution.
+
+**Phase 2 refinement:** Generation creates only missing profiles and does not
+overwrite existing drafts. A batch is fully validated before insertion. Manual
+creation is a separate endpoint, so generation never takes replacement source
+content from a request body.
 
 Reference: [Mastodon status publishing and idempotency header](https://docs.joinmastodon.org/methods/statuses/#publish).
